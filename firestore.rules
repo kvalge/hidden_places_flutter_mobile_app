@@ -1,0 +1,85 @@
+rules_version = '2';
+
+// These rules match the queries in PlaceRepository.
+// Rules are not filters: a query is allowed only when every document it
+// might return is allowed by one whole `allow` rule.
+//
+// watchApproved:  where status == approved
+// watchByAuthor:  where authorId == request.auth.uid
+// watchPending:   where status == pending, and only isAdmin() allows that
+//
+// get() inside a rule reads a document as the rules engine. It does not
+// run these rules again, so isAdmin() does not loop.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isOwner() {
+      return signedIn()
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    // authorId and createdAt stay as they were stored. Status text is not a
+    // Timestamp, so these rules do not compare it with request.time.
+    function keepsAuthorAndCreatedAt() {
+      return request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /users/{userId} {
+      // A person can read only their own document. An admin can read any one
+      // document. Listing the whole users collection is denied.
+      allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+
+      // A new profile can be created only for the signed-in user, and only
+      // with role "user". The app never writes "admin".
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'user';
+
+      // The role field cannot be changed by anyone using the app. An admin
+      // role is set in the Firebase console, which does not use these rules.
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role;
+
+      allow delete: if false;
+    }
+
+    match /places/{placeId} {
+      // Each allow read is one query the app is allowed to run.
+      allow read: if isAdmin();
+      allow read: if signedIn() && resource.data.status == 'approved';
+      allow read: if signedIn() && resource.data.authorId == request.auth.uid;
+
+      allow create: if signedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // The author may edit their own place only while the new status is
+      // pending. That covers a place that stays pending and one that is sent
+      // back to pending. They cannot change authorId or createdAt.
+      allow update: if isOwner()
+        && keepsAuthorAndCreatedAt()
+        && request.resource.data.status == 'pending';
+
+      // Only an admin can set approved or rejected. authorId and createdAt
+      // still cannot change.
+      allow update: if isAdmin()
+        && keepsAuthorAndCreatedAt()
+        && (request.resource.data.status == 'approved'
+          || request.resource.data.status == 'rejected');
+
+      allow delete: if isAdmin() || isOwner();
+    }
+  }
+}
