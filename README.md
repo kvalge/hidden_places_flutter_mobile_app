@@ -1,6 +1,6 @@
 # Hidden Corners
 
-Hidden Corners is an Android app for sharing off-the-beaten-path travel places. A person creates an account, adds a place with photos and a map location, and an admin approves it before it appears for everyone.
+Hidden Corners is an Android app for sharing off-the-beaten-path travel places. A person creates an account, adds a place with photos and a map location, and an admin approves it before it appears for everyone.  
 Built with Cursor.
 
 ## Screens and features
